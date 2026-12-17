@@ -100,6 +100,41 @@ def exercise(info, manifest, version):
         subprocess.run([info["Command"], "--doctor"], check=True, timeout=15)
 
 
+def exercise_drafts(info, manifest):
+    command = info["Command"]
+    subprocess.run([command, "--enable-drafts", "demo-api", "12"], check=True, timeout=10)
+    try:
+        with ExitStack() as stack:
+            server = process(stack, command)
+            send(server, {"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18",
+                 "capabilities": {}, "clientInfo": {"name": "draft-smoke", "version": "1"}}})
+            receive(server)
+            send(server, {"method": "notifications/initialized"})
+            send(server, {"id": 2, "method": "tools/list", "params": {}})
+            assert {t["name"] for t in receive(server)["tools"]} == TOOLS | {"opsflow_service_draft"}
+            host = process(stack, manifest["path"])
+            url = f"{ORIGIN}/service/config?appId=321&env=test&namespace=team-example"
+            args = {"operation": "create", "operation_id": "change-0001", "expected_version": 4}
+            def call(i):
+                send(server, {"id": i, "method": "tools/call", "params": {
+                    "name": "opsflow_service_draft", "arguments": args}})
+            for i, action in enumerate(["create_draft", "draft_status", "draft_conflicts"], 3):
+                if action == "draft_conflicts":
+                    args["operation"] = "check_conflicts"
+                call(i)
+                assert mock_page(host, url, "ready")["action"] == "prepare_draft"
+                receipt = "conflict 8" if action == "draft_conflicts" else "found 8"
+                msg = mock_page(host, url, receipt)
+                assert (msg["action"], msg["service_id"], msg["name"]) == (action, "12", "demo-api")
+                result = receive(server)
+                assert not result.get("isError") and "v8" in result["content"][0]["text"]
+            subprocess.run([command, "--disable-drafts"], check=True, timeout=10)
+            call(6)
+            assert receive(server).get("isError")
+    finally:
+        subprocess.run([command, "--disable-drafts"], check=True, timeout=10)
+
+
 def verify(archive, expected_arch):
     print("ZIP SHA-256", hashlib.sha256(archive.read_bytes()).hexdigest(), flush=True)
     arch = platform.machine().lower()
@@ -129,12 +164,15 @@ def verify(archive, expected_arch):
         assert extension["host_permissions"] == ["https://console.example.invalid/*"]
         assert extension["content_scripts"][0]["matches"] == extension["host_permissions"]
         assert ORIGIN in (Path(info["Extension"]) / "site.js").read_text("utf8")
+        for script in extension["content_scripts"][0]["js"]:
+            assert (Path(info["Extension"]) / script).is_file()
         digest = hashlib.sha256(base64.b64decode(extension["key"])).hexdigest()[:32]
         extension_id = "".join(chr(97 + int(char, 16)) for char in digest)
         assert manifest["name"] == HOST and manifest["type"] == "stdio"
         assert manifest["allowed_origins"] == ["chrome-extension://" + extension_id + "/"]
     # 解压目录已移除，可验证运行时只依赖安装目录。
     exercise(info, manifest, extension["version"])
+    exercise_drafts(info, manifest)
     print("首装、重复安装、宿主注册、三项 MCP 工具、范围校验、脱敏和健康检查通过", flush=True)
 
 

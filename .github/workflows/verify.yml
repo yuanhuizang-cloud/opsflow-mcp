@@ -19,7 +19,7 @@ jobs:
           go-version-file: go.mod
       - run: go test -count=1 ./...
       - run: go vet ./...
-      - run: node --test tests/logs.test.cjs
+      - run: node --test tests/logs.test.cjs tests/draft.test.cjs
       - run: python3 scripts/package_release.py
       - run: sha256sum outputs/*.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -52,4 +52,4 @@ jobs:
         with:
           python-version: '3.12'
       - name: 从压缩包安装并验证
-        run: python tests/installed_release.py outputs/OpsFlow-MCP-0.3.0.zip ${{ matrix.arch }}
+        run: python tests/installed_release.py outputs/OpsFlow-MCP-0.3.0.1.zip ${{ matrix.arch }}

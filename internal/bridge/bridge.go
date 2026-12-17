@@ -31,6 +31,11 @@ type Config struct {
 }
 
 type Command struct {
+	Origin      string `json:"origin,omitempty"`
+	ServiceID   string `json:"service_id,omitempty"`
+	Baseline    string `json:"baseline,omitempty"`
+	OperationID string `json:"operation_id,omitempty"`
+	Deadline    int64  `json:"deadline,omitempty"`
 	ID          string `json:"id"`
 	Action      string `json:"action"`
 	Resource    string `json:"resource,omitempty"`
@@ -241,7 +246,7 @@ func (s *Server) Call(ctx context.Context, command Command) (Result, error) {
 		return result, nil
 	}
 	// 桥接所有者可能已退出：尝试接管。接管失败则返回原错误，由下一次调用重试。
-	if s.tryTakeover() == nil {
+	if command.Action != "create_draft" && s.tryTakeover() == nil {
 		return s.enqueue(ctx, command)
 	}
 	return result, err

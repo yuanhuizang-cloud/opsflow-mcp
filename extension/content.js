@@ -14,6 +14,9 @@
   let reconnectTimer = null;
   let reconnectDelay = 500;
 
+  let activeCommands = 0;
+  let draftRunning = false;
+  const draftActions = new Set(["prepare_draft", "create_draft", "draft_status", "draft_conflicts"]);
   connect();
 
   const pending = sessionStorage.getItem("opsflow-mcp-navigation");
@@ -21,7 +24,9 @@
     sessionStorage.removeItem("opsflow-mcp-navigation");
     try {
       const command = JSON.parse(pending);
-      setTimeout(() => handleCommand(command), 1800);
+      if (["query", "read_configmap", "search_logs", "prepare_draft"].includes(command?.action)) {
+        setTimeout(() => handleCommand(command), 1800);
+      }
     } catch (_error) {
       // 忽略损坏的单次页面导航状态。
     }
@@ -66,8 +71,18 @@
   }
 
   function handleCommand(command) {
+    const draft = draftActions.has(command?.action);
+    if (draftRunning || (draft && activeCommands > 0)) {
+      queueResult({id:command?.id, error:"当前标签页正在处理其他请求，请稍后查询"});
+      return;
+    }
+    if (draft) draftRunning = true;
+    activeCommands++;
     runCommand(command).catch((error) => {
       queueResult({ id: command?.id, error: String(error?.message || error) });
+    }).finally(() => {
+      activeCommands--;
+      if (draft) draftRunning = false;
     });
   }
 
@@ -94,6 +109,22 @@
 
   async function runCommand(command) {
     if (!command || !command.id) throw new Error("桥接命令缺少请求编号");
+    if (draftActions.has(command.action)) {
+      if (command.action === "prepare_draft") {
+        if (command.origin !== location.origin || !Number.isSafeInteger(command.deadline) || Date.now() >= command.deadline) throw new Error("草稿请求来源不匹配或已过期");
+        const target = targetURL(command);
+        if (target.href !== location.href) {
+          if (globalThis.opsflowDraft.hasDialog()) throw new Error("请先关闭当前弹窗，再切换到服务列表");
+          sessionStorage.setItem("opsflow-mcp-navigation", JSON.stringify(command));
+          location.assign(target.href);
+          return;
+        }
+        await waitForPageData();
+      }
+      const text = await globalThis.opsflowDraft.run(command);
+      queueResult({id:command.id,url:location.href,text});
+      return;
+    }
     if (command.action !== "query" && command.action !== "search_logs" && command.action !== "read_configmap") {
       throw new Error("不支持的只读操作");
     }

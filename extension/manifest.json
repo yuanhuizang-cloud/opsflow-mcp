@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "OpsFlow MCP",
-  "version": "0.3.0",
-  "description": "在 Opsflow 页面现有登录态下，为本机 MCP 提供只读资源查询。",
+  "version": "0.3.0.1",
+  "description": "通过当前 OpsFlow 会话查询资源，可按服务启用配置草稿操作。",
   "permissions": [
     "nativeMessaging"
   ],
@@ -19,6 +19,7 @@
       ],
       "js": [
         "site.js",
+        "draft.js",
         "content.js"
       ],
       "run_at": "document_idle"

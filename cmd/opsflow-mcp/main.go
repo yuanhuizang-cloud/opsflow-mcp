@@ -142,6 +142,13 @@ func main() {
 		return callTool(ctx, bridgeServer, command, defaults.Origin)
 	})
 
+	grant, err := setup.LoadDraftGrant(defaults)
+	if err != nil {
+		log.Print("草稿授权不可用，保留只读查询")
+	}
+	if grant != nil {
+		addDraftTool(server, bridgeServer, *grant)
+	}
 	if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil {
 		log.Fatal(err)
 	}

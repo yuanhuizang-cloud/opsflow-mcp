@@ -49,7 +49,7 @@ def main():
                                env=dict(os.environ, GOOS=system, GOARCH=arch, CGO_ENABLED="0"))
                 files[entry] = dest
         for name in ("README.md", "LICENSE", "SECURITY.md", "CONTRIBUTING.md", "examples/demo.py", "extension/site.js", "install-mac.sh", "extension/manifest.json",
-                     "extension/content.js", "extension/service_worker.js"):
+                     "extension/content.js", "extension/draft.js", "extension/service_worker.js"):
             files[name] = ROOT / name
         for name in ("go.mod", "go.sum"):
             files["source/" + name] = ROOT / name
