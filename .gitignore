@@ -1,0 +1,6 @@
+/bin/
+/outputs/
+/work/
+*.exe
+*.test
+*.out

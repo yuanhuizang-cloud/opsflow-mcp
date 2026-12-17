@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "OpsFlow MCP",
+  "version": "0.3.0",
+  "description": "在 Opsflow 页面现有登录态下，为本机 MCP 提供只读资源查询。",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "https://opsflow.example.invalid/*"
+  ],
+  "background": {
+    "service_worker": "service_worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://opsflow.example.invalid/*"
+      ],
+      "js": [
+        "site.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA8gZ9wihNTBEArb96wJREbJBqmKul5Km6/byZ2hYls5dX2bZcLsflrQ3A2pZEbHiF8P9l14wWRGYWB38vgMT5s4b0CMqyuyLw8U3+lFBgFYKWEDiThD7SWfbOfYA7uGR6P/Kr/SIWelBv/kx3ZwipRNHK3XEwWf3yb65n2U7VJABqhqcp5YBPH/Hq4P8BMz4w/9l4k/vcbQ4xAmpZbH0PSlYs4Rm9l3pjiRGce32j5hk8N7TbDHfth6DKtq+sGiR0pZMPh+SQ5BhI5QS0cYyVWshGD/dJiebNk4W/QAu+1Coox6OfWS3kb/fwawVpaybFN/GzDu3CuL86PLzIV34VRwIDAQAB"
+}
