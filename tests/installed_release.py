@@ -18,7 +18,8 @@ HOST = "io.github.yuanhuizang_cloud.opsflow_mcp"
 REG_KEY = r"Software\Google\Chrome\NativeMessagingHosts" + "\\" + HOST
 ORIGIN = "https://console.example.invalid:8443"
 SCOPE = ["321", "test", "team-example"]
-TOOLS = {"opsflow_list_resources", "opsflow_search_logs", "opsflow_read_configmap"}
+TOOLS = {"opsflow_list_resources", "opsflow_search_logs", "opsflow_read_configmap",
+         "opsflow_release_history", "opsflow_deployment_task_status", "opsflow_verify_rollout_pods"}
 
 
 def registered_manifest():
@@ -97,6 +98,19 @@ def exercise(info, manifest, version):
         mock_page(host, "https://console.example.invalid/k8s/services?appId=321&env=test&namespace=team-example", "wrong-port")
         mismatch = receive(server)
         assert mismatch.get("isError") and "wrong-port" not in str(mismatch)
+        checks = [
+            ("opsflow_release_history", {"name": "demo-api"}, "release_history", "/service/online-history"),
+            ("opsflow_deployment_task_status", {"task_id": "deploy-17"}, "deployment_task", "/system-task/deploy"),
+            ("opsflow_verify_rollout_pods", {"name": "demo-api", "released_at": "2026-01-15 09:30:00"}, "rollout_pods", "/k8s/pods"),
+        ]
+        for ident, (tool, args, resource, route) in enumerate(checks, 8):
+            send(server, {"id": ident, "method": "tools/call", "params": {"name": tool, "arguments": args}})
+            url = f"{ORIGIN}{route}?appId=321&env=test&namespace=team-example"
+            command = mock_page(host, url, '{"rows":[],"pages_read":1,"coverage":"all_listed_pages"}')
+            assert (command["action"], command["resource"]) == ("observe_rollout", resource)
+            assert command["name"] == (args.get("task_id") or args.get("name"))
+            result = receive(server)
+            assert not result.get("isError") and "all_listed_pages" in result["content"][0]["text"]
         subprocess.run([info["Command"], "--doctor"], check=True, timeout=15)
 
 
@@ -173,7 +187,7 @@ def verify(archive, expected_arch):
     # 解压目录已移除，可验证运行时只依赖安装目录。
     exercise(info, manifest, extension["version"])
     exercise_drafts(info, manifest)
-    print("首装、重复安装、宿主注册、三项 MCP 工具、范围校验、脱敏和健康检查通过", flush=True)
+    print("首装、重复安装、宿主注册、六项只读 MCP 工具、范围校验、脱敏和健康检查通过", flush=True)
 
 
 if __name__ == "__main__":

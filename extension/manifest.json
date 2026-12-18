@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OpsFlow MCP",
-  "version": "0.3.0.1",
+  "version": "0.3.0.2",
   "description": "通过当前 OpsFlow 会话查询资源，可按服务启用配置草稿操作。",
   "permissions": [
     "nativeMessaging"
@@ -20,6 +20,7 @@
       "js": [
         "site.js",
         "draft.js",
+        "rollout.js",
         "content.js"
       ],
       "run_at": "document_idle"

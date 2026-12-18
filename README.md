@@ -42,9 +42,23 @@ macOS：
 
 目前适配的资源路径包括 `/k8s/pods`、`/k8s/workloads`、`/k8s/services`、`/k8s/configmaps`、`/k8s/logs` 和 `/service/config`。页面需要支持 `appId`、`env` 和 `namespace` 查询参数。日志检索依赖页面上的查询框、时间范围和检索按钮。其他路由或页面布局需要调整 `extension/content.js`。扩展会导航最近连接的 OpsFlow 标签页，可单独留一个标签页使用。
 
+## 功能分支试用：上线核验
+
+分支包 `0.3.0.2` 默认提供以下三个只读工具，查询安装时选定的应用、环境和命名空间。使用独立的 OpsFlow 标签页，工具会重新打开对应列表，依次读取最多 8 页。
+
+| 工具 | 示例参数 | 返回内容 |
+| --- | --- | --- |
+| `opsflow_release_history` | `{"name":"demo-api"}` | 精确匹配服务和命名空间，返回站点显示的上线时间、镜像版本、配置版本。 |
+| `opsflow_deployment_task_status` | `{"task_id":"deploy-example-123"}` | 按完整任务 ID 查询“系统任务 → 部署任务”，核对应用、环境和目标命名空间，返回平台状态、结果和更新时间。其他类型的任务有独立列表。 |
+| `opsflow_verify_rollout_pods` | `{"name":"demo-api","released_at":"2026-01-15 09:30:00"}` | 按工作负载名称筛选，列出符合 Deployment 或 StatefulSet 命名规则的 Pod，核对创建时间、状态、就绪数和重启次数。 |
+
+例如：“查 demo-api 的上线历史，用配置版本 5 对应的上线时间核对 Pod，列出仍在运行的旧 Pod。” 使用同一站点显示的时间。`relative_to_release` 的 `before`、`after`、`same_second`、`unknown` 分别代表之前、之后、同秒和时间无法识别。创建时间和名称用于判断可见 Pod 的更替；配置是否已加载需通过业务验证。Pod 的归属判断依据名称格式，未读取 Kubernetes ownerReferences。
+
+`rows` 为空表示扫描的页面中没有匹配记录。`coverage=partial` 表示只扫描了部分列表或无法确认末页；`all_listed_pages` 表示从第一页扫描到可确认的末页。列表扫描期间数据可能更新。上线历史中缺少任务 ID 时，应将任务状态记为未核实。
+
 ## 功能分支试用：服务配置草稿
 
-分支构建 `0.3.0.1` 包含 `opsflow_service_draft`。公开发行包 `0.3.0` 仅包含上表的三个查询工具。试用分支可按贡献指南从源码打包，在解压目录按“快速开始”安装，重新加载 Chrome 扩展并刷新页面。
+分支构建 `0.3.0.2` 包含 `opsflow_service_draft`。公开发行包 `0.3.0` 提供资源、日志和 ConfigMap 查询。试用分支可按贡献指南从源码打包，在解压目录按“快速开始”安装，重新加载 Chrome 扩展并刷新页面。
 
 用安装输出的 `Command` 执行一次 `--enable-drafts demo-api 12`，把示例服务名和 ID 换成目标服务，然后重连 MCP 客户端。授权绑定本站点、应用、环境、命名空间和这一个服务。用 `--disable-drafts` 可随时关闭后续调用。客户端可以应用自己的工具审批策略。
 

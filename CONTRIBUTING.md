@@ -9,7 +9,7 @@
 ```sh
 go test ./...
 go vet ./...
-node --test tests/logs.test.cjs tests/draft.test.cjs
+node --test tests/logs.test.cjs tests/draft.test.cjs tests/rollout.test.cjs
 python scripts/package_release.py
 ```
 
@@ -23,4 +23,4 @@ python scripts/package_release.py
 python tests/installed_release.py <ZIP路径> <amd64或arm64>
 ```
 
-测试会写入当前用户的宿主注册及安装目录。测试先核对默认三个只读工具，再对虚构服务启用草稿工具、模拟创建和重复调用、检测冲突，并检查撤销权限的效果。浏览器页面兼容性可用 README 的本地服务示例或获授权的测试环境验证。
+测试会写入当前用户的宿主注册及安装目录。测试先核对默认六个只读工具，再对虚构服务启用草稿工具、模拟创建和重复调用、检测冲突，并检查撤销权限的效果。浏览器页面兼容性可用 README 的本地服务示例或获授权的测试环境验证。

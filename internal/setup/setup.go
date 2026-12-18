@@ -14,7 +14,7 @@ import (
 	"github.com/yuanhuizang-cloud/opsflow-mcp/internal/opsflow"
 )
 
-const Version = "0.3.0.1"
+const Version = "0.3.0.2"
 const HostName = "io.github.yuanhuizang_cloud.opsflow_mcp"
 const ExtensionID = "jbahjlajjhjkoahafjbkhmabmaaghckh"
 
@@ -164,7 +164,7 @@ func prepare(root string, args []string) (installation, error) {
 			return info, err
 		}
 	}
-	for _, file := range []string{"content.js", "draft.js", "service_worker.js"} {
+	for _, file := range []string{"content.js", "draft.js", "rollout.js", "service_worker.js"} {
 		if err = install(filepath.Join(root, "extension", file), filepath.Join(info.Extension, file), 0600); err != nil {
 			return info, err
 		}

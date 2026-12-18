@@ -15,7 +15,7 @@
   let reconnectDelay = 500;
 
   let activeCommands = 0;
-  let draftRunning = false;
+  let exclusiveRunning = false;
   const draftActions = new Set(["prepare_draft", "create_draft", "draft_status", "draft_conflicts"]);
   connect();
 
@@ -24,8 +24,8 @@
     sessionStorage.removeItem("opsflow-mcp-navigation");
     try {
       const command = JSON.parse(pending);
-      if (["query", "read_configmap", "search_logs", "prepare_draft"].includes(command?.action)) {
-        setTimeout(() => handleCommand(command), 1800);
+      if (["query", "read_configmap", "search_logs", "prepare_draft", "observe_rollout"].includes(command?.action)) {
+        setTimeout(() => handleCommand(command, true), 1800);
       }
     } catch (_error) {
       // 忽略损坏的单次页面导航状态。
@@ -70,19 +70,19 @@
     }, delayMs);
   }
 
-  function handleCommand(command) {
-    const draft = draftActions.has(command?.action);
-    if (draftRunning || (draft && activeCommands > 0)) {
+  function handleCommand(command, resumed = false) {
+    const exclusive = draftActions.has(command?.action) || command?.action === "observe_rollout";
+    if (exclusiveRunning || (exclusive && activeCommands > 0)) {
       queueResult({id:command?.id, error:"当前标签页正在处理其他请求，请稍后查询"});
       return;
     }
-    if (draft) draftRunning = true;
+    if (exclusive) exclusiveRunning = true;
     activeCommands++;
-    runCommand(command).catch((error) => {
+    runCommand(command, resumed).catch((error) => {
       queueResult({ id: command?.id, error: String(error?.message || error) });
     }).finally(() => {
       activeCommands--;
-      if (draft) draftRunning = false;
+      if (exclusive) exclusiveRunning = false;
     });
   }
 
@@ -107,8 +107,21 @@
     }
   }
 
-  async function runCommand(command) {
+  async function runCommand(command, resumed) {
     if (!command || !command.id) throw new Error("桥接命令缺少请求编号");
+    if (command.action === "observe_rollout") {
+      const view = globalThis.opsflowRollout;
+      if (!resumed) {
+        const target = view.target(command);
+        if (globalThis.opsflowDraft.hasDialog()) throw new Error("请先关闭当前弹窗，保留未保存的内容");
+        sessionStorage.setItem("opsflow-mcp-navigation", JSON.stringify(command));
+        location.assign(target.href);
+        return;
+      }
+      const text = await view.run(command);
+      queueResult({id:command.id, url:location.href, text});
+      return;
+    }
     if (draftActions.has(command.action)) {
       if (command.action === "prepare_draft") {
         if (command.origin !== location.origin || !Number.isSafeInteger(command.deadline) || Date.now() >= command.deadline) throw new Error("草稿请求来源不匹配或已过期");

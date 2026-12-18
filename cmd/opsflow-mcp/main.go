@@ -142,6 +142,7 @@ func main() {
 		return callTool(ctx, bridgeServer, command, defaults.Origin)
 	})
 
+	addRolloutTools(server, bridgeServer, defaults)
 	grant, err := setup.LoadDraftGrant(defaults)
 	if err != nil {
 		log.Print("草稿授权不可用，保留只读查询")
@@ -169,6 +170,11 @@ func callTool(parent context.Context, bridgeServer *bridge.Server, command bridg
 		return nil, nil, errors.New("无法核对返回页面，请刷新 OpsFlow 页面后重试")
 	}
 	params := page.Query()
+	if command.Action == "observe_rollout" {
+		if page.EscapedPath() != observationRoutes[command.Resource] || len(params["appId"]) != 1 || len(params["env"]) != 1 || len(params["namespace"]) != 1 {
+			return nil, nil, errors.New("返回的上线核验页面或范围不匹配")
+		}
+	}
 	if params.Get("appId") != command.AppID || params.Get("env") != command.Environment || params.Get("namespace") != command.Namespace {
 		return nil, nil, errors.New("返回页面的查询范围与请求不一致，请重试")
 	}
