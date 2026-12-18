@@ -87,6 +87,9 @@ func main() {
 			Environment: defaultValue(input.Environment, defaults.Environment),
 			MaxRows:     opsflow.ClampRows(input.MaxRows, 30),
 		}
+		if resource == "service_config" && command.Name != "" {
+			return serviceDetail(ctx, bridgeServer, command, defaults.Origin)
+		}
 		return callTool(ctx, bridgeServer, command, defaults.Origin)
 	})
 
@@ -142,6 +145,7 @@ func main() {
 		return callTool(ctx, bridgeServer, command, defaults.Origin)
 	})
 
+	addInspectTool(server, bridgeServer, defaults)
 	addRolloutTools(server, bridgeServer, defaults)
 	grant, err := setup.LoadDraftGrant(defaults)
 	if err != nil {
@@ -178,11 +182,18 @@ func callTool(parent context.Context, bridgeServer *bridge.Server, command bridg
 	if params.Get("appId") != command.AppID || params.Get("env") != command.Environment || params.Get("namespace") != command.Namespace {
 		return nil, nil, errors.New("返回页面的查询范围与请求不一致，请重试")
 	}
+	if command.Action == "read_configmap" && (page.EscapedPath() != "/k8s/configmaps/"+command.Name ||
+		result.VerifiedConfigMap != command.Name || len(params["appId"]) != 1 || len(params["env"]) != 1 || len(params["namespace"]) != 1) {
+		return nil, nil, errors.New("未收到目标 ConfigMap 的读取凭据，请重新加载新版扩展并刷新 OpsFlow 页面")
+	}
 	page.RawQuery = url.Values{"appId": {command.AppID}, "env": {command.Environment}, "namespace": {command.Namespace}}.Encode()
 	page.Fragment = ""
 	text := opsflow.RedactSensitive(result.Text)
-	if command.Action == "read_configmap" || (command.Resource == "service_config" && command.Name != "") {
+	if command.Action == "read_configmap" {
 		text = opsflow.ConfigSummary(result.Text)
+		if strings.TrimSpace(result.Text) == "" {
+			text += "\n已核对 ConfigMap 身份，未找到可展示的简单参数"
+		}
 	}
 	scope := fmt.Sprintf("App=%s  env=%s  namespace=%s", command.AppID, command.Environment, command.Namespace)
 	if command.TimeRange != "" {

@@ -20,7 +20,7 @@ REG_KEY = r"Software\Google\Chrome\NativeMessagingHosts" + "\\" + HOST
 ORIGIN = "https://console.example.invalid:8443"
 SCOPE = ["321", "test", "team-example"]
 TOOLS = {"opsflow_list_resources", "opsflow_search_logs", "opsflow_read_configmap",
-         "opsflow_release_history", "opsflow_deployment_task_status", "opsflow_verify_rollout_pods", "opsflow_service_draft"}
+         "opsflow_release_history", "opsflow_deployment_task_status", "opsflow_verify_rollout_pods", "opsflow_inspect_pods", "opsflow_service_draft"}
 
 
 def registered_manifest():
@@ -55,11 +55,11 @@ def receive(proc):
     return json.loads(proc.stdout.readline())["result"]
 
 
-def mock_page(host, url, text):
+def mock_page(host, url, text, **fields):
     length = struct.unpack("<I", host.stdout.read(4))[0]
     command = json.loads(host.stdout.read(length))
     assert [command["app_id"], command["environment"], command["namespace"]] == SCOPE
-    payload = json.dumps({"id": command["id"], "url": url, "text": text}).encode()
+    payload = json.dumps({"id": command["id"], "url": url, "text": text, **fields}).encode()
     host.stdin.write(struct.pack("<I", len(payload)) + payload)
     host.stdin.flush()
     return command
@@ -87,7 +87,8 @@ def exercise(info, manifest, version):
             send(server, {"id": ident, "method": "tools/call", "params": {"name": tool, "arguments": arguments}})
             app = "321" if expected else "999"
             url = f"{ORIGIN}/k8s/{route}?appId={app}&env=test&namespace=team-example"
-            assert mock_page(host, url, body)["action"] == action
+            proof = {"verified_configmap": "demo"} if action == "read_configmap" else {}
+            assert mock_page(host, url, body, **proof)["action"] == action
             result = receive(server)
             text = result["content"][0]["text"]
             assert "fixture-secret" not in text
@@ -95,6 +96,10 @@ def exercise(info, manifest, version):
                 assert not result.get("isError") and expected in text and "namespace=team-example" in text
             else:
                 assert result.get("isError")
+        for ident, route, proof in [(31, "configmaps/demo", {}), (32, "configmaps/other", {"verified_configmap": "demo"})]:
+            send(server, {"id": ident, "method": "tools/call", "params": {"name": "opsflow_read_configmap", "arguments": {"name": "demo"}}})
+            mock_page(host, f"{ORIGIN}/k8s/{route}?appId=321&env=test&namespace=team-example", "", **proof)
+            assert receive(server).get("isError")
         send(server, {"id": 7, "method": "tools/call", "params": {"name": "opsflow_list_resources", "arguments": {"resource": "services"}}})
         mock_page(host, "https://console.example.invalid/k8s/services?appId=321&env=test&namespace=team-example", "wrong-port")
         mismatch = receive(server)
@@ -112,6 +117,14 @@ def exercise(info, manifest, version):
             assert command["name"] == (args.get("task_id") or args.get("name"))
             result = receive(server)
             assert not result.get("isError") and "all_listed_pages" in result["content"][0]["text"]
+        pod = "demo-1234-abcd"
+        send(server, {"id": 30, "method": "tools/call", "params": {"name": "opsflow_inspect_pods",
+             "arguments": {"pods": [pod]}}})
+        pod_url = f"{ORIGIN}/deploy/pod-detail?appId=321&env=test&namespace=team-example&from=pod-management&pod_name={pod}"
+        command = mock_page(host, pod_url, json.dumps({"container":"demo","image_id":"sha256:123","refs":[]}))
+        assert command["action"] == "inspect_object" and command["name"] == pod
+        result = receive(server)
+        assert not result.get("isError") and "imageID=sha256:123" in result["content"][0]["text"]
         subprocess.run([info["Command"], "--doctor"], check=True, timeout=15)
 
 
@@ -189,7 +202,7 @@ def verify(archive, expected_arch):
     # 解压目录已移除，可验证运行时只依赖安装目录。
     exercise(info, manifest, extension["version"])
     exercise_drafts(info, manifest)
-    print("首装、重复安装、宿主注册、七项默认工具、草稿重试、范围校验、脱敏和健康检查通过", flush=True)
+    print("首装、重复安装、宿主注册、八项默认工具、草稿重试、范围校验、脱敏和健康检查通过", flush=True)
 
 
 if __name__ == "__main__":

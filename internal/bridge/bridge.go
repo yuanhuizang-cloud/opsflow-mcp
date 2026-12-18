@@ -31,6 +31,7 @@ type Config struct {
 }
 
 type Command struct {
+	Container   string `json:"container,omitempty"`
 	MatchName   bool   `json:"match_name,omitempty"`
 	ReleasedAt  string `json:"released_at,omitempty"`
 	Origin      string `json:"origin,omitempty"`
@@ -51,10 +52,11 @@ type Command struct {
 }
 
 type Result struct {
-	ID    string `json:"id"`
-	URL   string `json:"url,omitempty"`
-	Text  string `json:"text,omitempty"`
-	Error string `json:"error,omitempty"`
+	VerifiedConfigMap string `json:"verified_configmap,omitempty"`
+	ID                string `json:"id"`
+	URL               string `json:"url,omitempty"`
+	Text              string `json:"text,omitempty"`
+	Error             string `json:"error,omitempty"`
 }
 
 type pendingCommand struct {

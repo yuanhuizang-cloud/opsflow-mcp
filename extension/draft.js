@@ -190,5 +190,5 @@ globalThis.opsflowDraft = (() => {
     );
     return "found " + version;
   }
-  return { run, hasDialog: () => dialogs().length > 0 };
+  return { run, findRow, hasDialog: () => dialogs().length > 0 };
 })();

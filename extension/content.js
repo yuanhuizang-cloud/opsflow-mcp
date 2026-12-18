@@ -24,7 +24,7 @@
     sessionStorage.removeItem("opsflow-mcp-navigation");
     try {
       const command = JSON.parse(pending);
-      if (["query", "read_configmap", "search_logs", "prepare_draft", "observe_rollout"].includes(command?.action)) {
+      if (["query", "read_configmap", "search_logs", "prepare_draft", "observe_rollout", "inspect_object"].includes(command?.action)) {
         setTimeout(() => handleCommand(command, true), 1800);
       }
     } catch (_error) {
@@ -71,7 +71,7 @@
   }
 
   function handleCommand(command, resumed = false) {
-    const exclusive = draftActions.has(command?.action) || command?.action === "observe_rollout";
+    const exclusive = command?.action === "read_configmap" || command?.action === "inspect_object" || draftActions.has(command?.action) || command?.action === "observe_rollout";
     if (exclusiveRunning || (exclusive && activeCommands > 0)) {
       queueResult({id:command?.id, error:"当前标签页正在处理其他请求，请稍后查询"});
       return;
@@ -109,6 +109,21 @@
 
   async function runCommand(command, resumed) {
     if (!command || !command.id) throw new Error("桥接命令缺少请求编号");
+    if (command.action === "inspect_object" || command.action === "read_configmap") {
+      const view = globalThis.opsflowInspect;
+      const target = view.target(command);
+      if (!resumed) {
+        if (view.hasBlockingDialog()) throw new Error("请先关闭已有弹窗，以保留当前内容");
+        sessionStorage.setItem("opsflow-mcp-navigation", JSON.stringify(command));
+        location.assign(target.href);
+        return;
+      }
+      const data = await view.run(command);
+      if (command.action === "read_configmap")
+        queueResult({id:command.id,url:location.href,text:data,verified_configmap:command.name});
+      else queueResult({id:command.id,url:location.href,text:JSON.stringify(data)});
+      return;
+    }
     if (command.action === "observe_rollout") {
       const view = globalThis.opsflowRollout;
       if (!resumed) {
@@ -147,11 +162,8 @@
       queueResult({id:command.id,url:location.href,text});
       return;
     }
-    if (command.action !== "query" && command.action !== "search_logs" && command.action !== "read_configmap") {
+    if (command.action !== "query" && command.action !== "search_logs") {
       throw new Error("不支持的只读操作");
-    }
-    if (command.action === "read_configmap" && !validResourceName(command.name)) {
-      throw new Error("ConfigMap 名称格式无效");
     }
     const target = targetURL(command);
     if (target.href !== location.href) {
@@ -166,11 +178,6 @@
       await filterByName(command.name);
       await waitForPageData();
     }
-    if (command.name && command.resource === "service_config") {
-      await openServiceConfig(command.name);
-      await waitForPageData();
-    }
-
     if (target.href !== location.href) throw new Error("页面查询范围已发生变化，请重试");
     const text = collectPageText(command.max_rows || 30);
     queueResult({ id: command.id, url: location.href, text });
@@ -181,9 +188,7 @@
     const resource = command.action === "search_logs" ? "logs" : command.resource;
     const route = ROUTES[resource];
     if (!route) throw new Error("不支持的资源类型");
-    const targetPath = command.action === "read_configmap"
-      ? `${ROUTES.configmaps}/${encodeURIComponent(command.name)}`
-      : route;
+    const targetPath = route;
     if (url.pathname !== targetPath) {
       url.search = "";
       url.pathname = targetPath;
@@ -215,10 +220,6 @@
     return normalized;
   }
 
-  function validResourceName(value) {
-    return typeof value === "string" && /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/.test(value);
-  }
-
   async function waitForPageData() {
     const started = Date.now();
     let previousText = "";
@@ -248,18 +249,6 @@
     const input = candidates.find((item) => /名称|搜索/.test(item.placeholder || ""));
     if (!input) throw new Error("当前 Opsflow 页面没有可用的名称筛选框");
     setInputValue(input, name);
-    await delay(500);
-  }
-
-  async function openServiceConfig(name) {
-    const main = document.querySelector("main");
-    const row = [...(main?.querySelectorAll("tr, [role='row']") || [])]
-      .find((item) => item.innerText.split(/\s+/).includes(name));
-    if (!row) throw new Error(`未找到服务配置 ${name}`);
-    const action = [...row.querySelectorAll("button, a, [role='button']")]
-      .find((item) => /查看配置|配置详情|详情/.test(item.innerText.trim() || item.getAttribute("aria-label") || item.getAttribute("title") || ""));
-    if (!action) throw new Error(`服务配置 ${name} 的列表行中没有可识别的详情入口`);
-    action.click();
     await delay(500);
   }
 
