@@ -4,13 +4,17 @@
 
 ## 快速开始
 
-从 [Releases](https://github.com/yuanhuizang-cloud/opsflow-mcp/releases) 下载 `OpsFlow-MCP-0.3.0.zip` 和 `SHA256SUMS.txt`。支持 Windows x64、Apple 芯片和 Intel Mac。需要 Google Chrome、能加载已解压扩展的设备，以及支持本地 stdio MCP 的客户端。安装包包含两端程序，无需编译。
+下载 [OpsFlow-MCP-0.3.0.2.zip](https://github.com/yuanhuizang-cloud/opsflow-mcp/releases/download/v0.3.0.2/OpsFlow-MCP-0.3.0.2.zip) 和 [SHA256SUMS.txt](https://github.com/yuanhuizang-cloud/opsflow-mcp/releases/download/v0.3.0.2/SHA256SUMS.txt)，放在同一个目录。Windows x64、Apple 芯片和 Intel Mac 共用这一个 ZIP，内含编译好的程序。GitHub 自动生成的 `Source code` 压缩包仅供源码开发。
 
-**用 AI 安装**：将解压目录交给可以执行本机命令的 AI，发送：
+需要 Google Chrome、允许加载已解压扩展的设备，以及支持本地 stdio MCP 的客户端。使用自己的 OpsFlow 站点时，先确认当前 Chrome 可以登录并打开目标资源页。
 
-> 按 README 把 OpsFlow MCP 接入当前客户端。先让我确认 OpsFlow 的站点地址、appId、env 和 namespace，再告诉我 Chrome 要加载哪个目录，最后查询三个服务核对安装结果。
+**用 AI 安装**　将两个下载文件的路径交给可以执行本机命令的 AI，然后发送下面这段话。
 
-**手动安装**：在 OpsFlow 资源页确认四个值。站点地址只包含协议、主机和可选端口。将下列示例值替换为自己的值，在解压目录执行。
+> 帮我校验下载目录里的 OpsFlow MCP 安装包，再按 README 接入当前客户端。用我提供的资源页地址确认站点、appId、env 和 namespace。安装完成后告诉我 Chrome 要加载哪个目录，等我打开资源页，再列出最多三个服务让我核对。
+
+**手动安装**　在下载目录校验 ZIP。Windows PowerShell 执行 `(Get-FileHash .\OpsFlow-MCP-0.3.0.2.zip -Algorithm SHA256).Hash`，与 `SHA256SUMS.txt` 中的摘要逐位比对，忽略大小写。macOS 执行 `shasum -a 256 -c SHA256SUMS.txt`，应显示 `OK`。
+
+校验通过后解压，进入包含 `README.md`、`bin` 和 `install-mac.sh` 的目录。从 OpsFlow 资源页地址复制站点和查询参数 `appId`、`env`、`namespace`。站点只包含协议、主机和可选端口。按顺序替换下列命令中的四个示例值。
 
 Windows PowerShell：
 
@@ -42,9 +46,9 @@ macOS：
 
 目前适配的资源路径包括 `/k8s/pods`、`/k8s/workloads`、`/k8s/services`、`/k8s/configmaps`、`/k8s/logs` 和 `/service/config`。页面需要支持 `appId`、`env` 和 `namespace` 查询参数。日志检索依赖页面上的查询框、时间范围和检索按钮。其他路由或页面布局需要调整 `extension/content.js`。扩展会导航最近连接的 OpsFlow 标签页，可单独留一个标签页使用。
 
-## 功能分支试用：上线核验
+### 上线核验
 
-分支包 `0.3.0.2` 默认提供以下三个只读工具，查询安装时选定的应用、环境和命名空间。使用独立的 OpsFlow 标签页，工具会重新打开对应列表，依次读取最多 8 页。
+除上述三个查询外，默认还提供以下三个只读工具，查询安装时选定的应用、环境和命名空间。使用独立的 OpsFlow 标签页，工具会重新打开对应列表，依次读取最多 8 页。
 
 | 工具 | 示例参数 | 返回内容 |
 | --- | --- | --- |
@@ -56,9 +60,9 @@ macOS：
 
 `rows` 为空表示扫描的页面中没有匹配记录。`coverage=partial` 表示只扫描了部分列表或无法确认末页；`all_listed_pages` 表示从第一页扫描到可确认的末页。列表扫描期间数据可能更新。上线历史中缺少任务 ID 时，应将任务状态记为未核实。
 
-## 功能分支试用：服务配置草稿
+## 可选的服务配置草稿
 
-分支构建 `0.3.0.2` 包含 `opsflow_service_draft`。公开发行包 `0.3.0` 提供资源、日志和 ConfigMap 查询。试用分支可按贡献指南从源码打包，在解压目录按“快速开始”安装，重新加载 Chrome 扩展并刷新页面。
+默认安装只提供上面的六个只读工具。需要用 AI 在 OpsFlow 中创建服务配置草稿时，可单独启用 `opsflow_service_draft`。
 
 用安装输出的 `Command` 执行一次 `--enable-drafts demo-api 12`，把示例服务名和 ID 换成目标服务，然后重连 MCP 客户端。授权绑定本站点、应用、环境、命名空间和这一个服务。用 `--disable-drafts` 可随时关闭后续调用。客户端可以应用自己的工具审批策略。
 
@@ -74,7 +78,7 @@ macOS：
 
 操作编号使用 8 至 48 个小写字母、数字或连字符，并以字母或数字开头。MCP 在发送创建命令前将编号持久记在本机；重试同一编号会转为查询。若平台结果未知，请先按“服务变更草稿 + 操作编号”核对，换编号会视为一次新建。基线是点击前观察到的列表版本；草稿版本是创建后页面显示的版本，最终冲突状态以平台检测为准。
 
-此分支目前支持到草稿创建、定位和冲突检测。修改 Secret、保存并核对字段差异、发布、上线和滚动重启尚待接入。测试使用虚构服务和模拟页面。
+本版支持草稿创建、定位和冲突检测。修改配置字段、发布、上线和滚动重启仍需在平台完成。安装验证使用虚构服务和模拟页面响应。
 
 ## 数据与权限
 
@@ -84,7 +88,7 @@ ConfigMap 和单项服务配置详情仅展示可识别的简单参数。其他�
 
 ## 更新和排错
 
-- **升级**：在新版解压目录运行同一安装入口，省略站点及范围参数以复用设置。将客户端指向新返回的 `Command`，重新加载扩展、刷新资源页并重连客户端。
+- **从旧版升级**　在新版解压目录运行 `.\bin\windows-amd64\opsflow-mcp.exe --install .`（Windows）或 `/bin/sh ./install-mac.sh`（macOS），复用已有站点和范围。程序路径含版本号，请把客户端条目更新为新输出的 `Command`。Codex 可以用新路径再运行一次上面的 `mcp add`，再用 `codex mcp get opsflow-mcp` 核对。最后在 Chrome 扩展管理页重新加载 OpsFlow MCP、刷新资源页并重连客户端，确认可列出六个默认工具。
 - **连接诊断**：保持客户端连接，用已安装的程序运行 `--doctor`。宿主已连接后，用一次服务查询核对站点登录状态和实际结果。
 - **查询失败或空结果**：核对页面上的账号、应用、环境和命名空间。若日志控件变化，或工具无法确认新查询完成，会要求在页面中复核。
 - **系统限制**：发行包未经企业代码签名或 Apple 公证。在受管设备上，请使用设备管理员支持的分发方式。
