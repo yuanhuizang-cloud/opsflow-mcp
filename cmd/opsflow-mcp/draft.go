@@ -5,19 +5,24 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yuanhuizang-cloud/opsflow-mcp/internal/bridge"
+	"github.com/yuanhuizang-cloud/opsflow-mcp/internal/opsflow"
 	"github.com/yuanhuizang-cloud/opsflow-mcp/internal/setup"
 )
 
+var draftTarget = regexp.MustCompile(`^ready ([1-9][0-9]{0,17}) (0|[1-9][0-9]{0,8})$`)
+
 type draftInput struct {
+	Name            string `json:"name,omitempty" jsonschema:"目标服务的精确名称。已有单服务绑定时可以省略"`
 	Operation       string `json:"operation" jsonschema:"create 建草稿，status 按操作编号查找草稿，check_conflicts 检查该草稿与平台最新配置的冲突"`
-	OperationID     string `json:"operation_id" jsonschema:"一次变更使用同一操作编号，8 至 48 个小写字母、数字或连字符；结果未知时沿用原编号查询"`
-	ExpectedVersion *int   `json:"expected_version,omitempty" jsonschema:"create 必填，服务配置列表中预期的已发布版本号"`
+	OperationID     string `json:"operation_id" jsonschema:"由客户端为每次新的变更生成唯一操作编号，重试及后续查询必须沿用原编号，8 至 48 个小写字母、数字或连字符；结果未知时沿用原编号查询"`
+	ExpectedVersion *int   `json:"expected_version,omitempty" jsonschema:"可选，创建时预期的配置版本，省略时核对页面当前版本"`
 }
 
 type browserCaller interface {
@@ -25,7 +30,11 @@ type browserCaller interface {
 }
 
 func addDraftTool(server *mcp.Server, browser browserCaller, grant setup.DraftGrant) {
-	mcp.AddTool(server, &mcp.Tool{Name: "opsflow_service_draft", Description: fmt.Sprintf("在已启用的 %s/%s/%s 服务 %s (ID %s) 创建草稿、查询草稿或检测冲突。", grant.AppID, grant.Environment, grant.Namespace, grant.Name, grant.ServiceID)}, func(ctx context.Context, _ *mcp.CallToolRequest, input draftInput) (*mcp.CallToolResult, any, error) {
+	description := "按服务名称创建、查询服务配置草稿或检测冲突。由客户端生成并复用操作编号。"
+	if grant.Name != "" {
+		description += fmt.Sprintf(" 当前绑定 %s (ID %s)。", grant.Name, grant.ServiceID)
+	}
+	mcp.AddTool(server, &mcp.Tool{Name: "opsflow_service_draft", Description: description}, func(ctx context.Context, _ *mcp.CallToolRequest, input draftInput) (*mcp.CallToolResult, any, error) {
 		message, err := serviceDraft(ctx, browser, grant, input)
 		if err != nil {
 			return nil, nil, err
@@ -49,12 +58,16 @@ func serviceDraft(ctx context.Context, browser browserCaller, grant setup.DraftG
 	default:
 		return "", errors.New("operation 仅接受 create、status 或 check_conflicts")
 	}
-	c := bridge.Command{Action: action, Origin: grant.Origin, Resource: "service_config", Name: grant.Name, ServiceID: grant.ServiceID, AppID: grant.AppID, Environment: grant.Environment, Namespace: grant.Namespace, OperationID: input.OperationID}
-	if input.Operation == "create" {
-		if input.ExpectedVersion == nil || *input.ExpectedVersion < 0 {
-			return "", errors.New("创建草稿需要非负的 expected_version")
-		}
-		c.Baseline = strconv.Itoa(*input.ExpectedVersion)
+	name, err := opsflow.ValidateName(defaultValue(input.Name, grant.Name))
+	if err != nil {
+		return "", errors.New("请提供目标服务的精确名称")
+	}
+	if grant.Name != "" && name != grant.Name {
+		return "", errors.New("目标服务与本机已有绑定不符")
+	}
+	c := bridge.Command{MatchName: grant.Name == "", Action: action, Origin: grant.Origin, Resource: "service_config", Name: name, ServiceID: grant.ServiceID, AppID: grant.AppID, Environment: grant.Environment, Namespace: grant.Namespace, OperationID: input.OperationID}
+	if input.ExpectedVersion != nil && *input.ExpectedVersion < 0 {
+		return "", errors.New("expected_version 需要是非负整数")
 	}
 	authorize := func() error {
 		current, err := setup.LoadDraftGrant(grant.Settings)
@@ -73,35 +86,46 @@ func serviceDraft(ctx context.Context, browser browserCaller, grant setup.DraftG
 	defer cancel()
 	deadline, _ := ctx.Deadline()
 	c.Deadline = deadline.UnixMilli()
-	if c.Action == "create_draft" {
-		claimed, err := grant.DraftClaimed(c.OperationID)
-		if err != nil {
-			return "", err
-		}
-		if claimed {
-			c.Action = "draft_status"
-			c.Baseline = ""
-		}
-	}
 	prepare := c
 	prepare.Action = "prepare_draft"
-	if _, err := draftReply(ctx, browser, prepare, "ready"); err != nil {
+	reply, err := draftReply(ctx, browser, prepare)
+	if err != nil {
 		return "", err
+	}
+	target := draftTarget.FindStringSubmatch(reply)
+	if target == nil || (grant.ServiceID != "" && grant.ServiceID != target[1]) {
+		return "", errors.New("无法核对页面服务 ID 或配置版本，请确认已重新加载新版扩展")
 	}
 	if err := authorize(); err != nil {
 		return "", err
 	}
+	c.ServiceID = target[1]
 	if c.Action == "create_draft" {
-		first, err := grant.ClaimDraft(c.OperationID)
+		service := setup.DraftGrant{Settings: grant.Settings, Name: name, ServiceID: c.ServiceID}
+		claimed, err := service.DraftClaimed(c.OperationID)
 		if err != nil {
 			return "", err
 		}
-		if !first {
+		if !claimed {
+			if input.ExpectedVersion != nil && strconv.Itoa(*input.ExpectedVersion) != target[2] {
+				return "", errors.New("服务配置版本与预期基线不一致")
+			}
+			if err := service.BindDraftTarget(c.OperationID); err != nil {
+				return "", err
+			}
+			first, err := service.ClaimDraft(c.OperationID)
+			if err != nil {
+				return "", err
+			}
+			claimed = !first
+		}
+		if claimed {
 			c.Action = "draft_status"
-			c.Baseline = ""
+		} else {
+			c.Baseline = target[2]
 		}
 	}
-	result, err := draftReply(ctx, browser, c, "")
+	result, err := draftReply(ctx, browser, c)
 	if err != nil {
 		if c.Action == "create_draft" {
 			return "", fmt.Errorf("草稿创建结果待核对。请以同一操作编号查询 status。%w", err)
@@ -118,10 +142,10 @@ func serviceDraft(ctx context.Context, browser browserCaller, grant setup.DraftG
 		return "", errors.New("草稿状态与请求不一致")
 	}
 	label := map[string]string{"found": "已找到草稿", "clear": "平台检测无冲突", "conflict": "平台检测到冲突"}[state]
-	return fmt.Sprintf("%s / %s / %s，服务 %s (ID %s)，操作 %s，%s v%d。", grant.AppID, grant.Environment, grant.Namespace, grant.Name, grant.ServiceID, c.OperationID, label, n), nil
+	return fmt.Sprintf("%s / %s / %s，服务 %s (ID %s)，操作 %s，%s v%d。", grant.AppID, grant.Environment, grant.Namespace, c.Name, c.ServiceID, c.OperationID, label, n), nil
 }
 
-func draftReply(ctx context.Context, browser browserCaller, c bridge.Command, expected string) (string, error) {
+func draftReply(ctx context.Context, browser browserCaller, c bridge.Command) (string, error) {
 	r, err := browser.Call(ctx, c)
 	if err != nil {
 		return "", err
@@ -135,9 +159,6 @@ func draftReply(ctx context.Context, browser browserCaller, c bridge.Command, ex
 		if len(q[k]) != 1 || q.Get(k) != v {
 			return "", errors.New("草稿操作返回页面与授权范围不一致")
 		}
-	}
-	if expected != "" && r.Text != expected {
-		return "", errors.New("草稿页面准备失败")
 	}
 	return r.Text, nil
 }

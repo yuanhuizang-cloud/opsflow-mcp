@@ -52,4 +52,4 @@ jobs:
         with:
           python-version: '3.12'
       - name: 从压缩包安装并验证
-        run: python tests/installed_release.py outputs/OpsFlow-MCP-0.3.0.2.zip ${{ matrix.arch }}
+        run: python tests/installed_release.py outputs/OpsFlow-MCP-0.4.0.zip ${{ matrix.arch }}

@@ -31,6 +31,7 @@ type Config struct {
 }
 
 type Command struct {
+	MatchName   bool   `json:"match_name,omitempty"`
 	ReleasedAt  string `json:"released_at,omitempty"`
 	Origin      string `json:"origin,omitempty"`
 	ServiceID   string `json:"service_id,omitempty"`

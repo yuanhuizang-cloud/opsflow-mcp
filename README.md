@@ -1,10 +1,26 @@
 # OpsFlow MCP
 
-用自然语言查询 OpsFlow 中的服务、工作负载、日志和 ConfigMap。MCP 服务在本机运行，通过 Chrome 扩展读取当前账号可以访问的页面。每次查询返回应用、环境、命名空间及页面地址，便于在浏览器中核对。
+让 AI 用你已登录的 Chrome 查询 OpsFlow，联调时可以直接找服务地址、查日志、核对上线结果，也可以为指定服务创建配置草稿。
+
+## 可以让 AI 做什么
+
+安装后默认提供以下七个工具。把示例中的服务名、配置名或任务 ID 换成自己的，直接发给 AI 即可。
+
+| 工具 | 用途 | 可以直接对 AI 说 |
+| --- | --- | --- |
+| `opsflow_list_resources` | 查服务、工作负载、Pod、ConfigMap 列表和服务配置 | 帮我找一下测试环境里 demo-api 的访问地址和端口。 |
+| `opsflow_search_logs` | 按关键词和时间范围查日志 | 查最近 15 分钟包含 timeout 的日志，列出相关报错。 |
+| `opsflow_read_configmap` | 读指定 ConfigMap 的配置摘要 | 看看 demo-config 里的 TIMEOUT 配成了多少。 |
+| `opsflow_release_history` | 查服务上线时间、镜像和配置版本 | demo-api 最近一次上线用了哪个镜像和配置版本？ |
+| `opsflow_deployment_task_status` | 按完整任务 ID 查部署状态和结果 | 看看部署任务 deploy-example-123 结束了吗，结果是什么？ |
+| `opsflow_verify_rollout_pods` | 对照上线时间核对 Pod 的创建时间、就绪数和重启次数 | 按 demo-api 最近一次上线的时间查一下，新 Pod 都就绪了吗，还有旧 Pod 在跑吗？ |
+| `opsflow_service_draft` | 为指定服务创建配置草稿、找回草稿、检测冲突 | 给 demo-api 从当前配置版本新建一份草稿，把草稿版本和操作编号告诉我。 |
+
+前六项只读。最后一项会在你请求创建时在 OpsFlow 中写入草稿；正式发布和上线仍在平台完成。
 
 ## 快速开始
 
-下载 [OpsFlow-MCP-0.3.0.2.zip](https://github.com/yuanhuizang-cloud/opsflow-mcp/releases/download/v0.3.0.2/OpsFlow-MCP-0.3.0.2.zip) 和 [SHA256SUMS.txt](https://github.com/yuanhuizang-cloud/opsflow-mcp/releases/download/v0.3.0.2/SHA256SUMS.txt)，放在同一个目录。Windows x64、Apple 芯片和 Intel Mac 共用这一个 ZIP，内含编译好的程序。GitHub 自动生成的 `Source code` 压缩包仅供源码开发。
+下载 [OpsFlow-MCP-0.4.0.zip](https://github.com/yuanhuizang-cloud/opsflow-mcp/releases/download/v0.4.0/OpsFlow-MCP-0.4.0.zip) 和 [SHA256SUMS.txt](https://github.com/yuanhuizang-cloud/opsflow-mcp/releases/download/v0.4.0/SHA256SUMS.txt)，放在同一个目录。Windows x64、Apple 芯片和 Intel Mac 共用这一个 ZIP，内含编译好的程序。GitHub 自动生成的 `Source code` 压缩包仅供源码开发。
 
 需要 Google Chrome、允许加载已解压扩展的设备，以及支持本地 stdio MCP 的客户端。使用自己的 OpsFlow 站点时，先确认当前 Chrome 可以登录并打开目标资源页。
 
@@ -12,7 +28,7 @@
 
 > 帮我校验下载目录里的 OpsFlow MCP 安装包，再按 README 接入当前客户端。用我提供的资源页地址确认站点、appId、env 和 namespace。安装完成后告诉我 Chrome 要加载哪个目录，等我打开资源页，再列出最多三个服务让我核对。
 
-**手动安装**　在下载目录校验 ZIP。Windows PowerShell 执行 `(Get-FileHash .\OpsFlow-MCP-0.3.0.2.zip -Algorithm SHA256).Hash`，与 `SHA256SUMS.txt` 中的摘要逐位比对，忽略大小写。macOS 执行 `shasum -a 256 -c SHA256SUMS.txt`，应显示 `OK`。
+**手动安装**　在下载目录校验 ZIP。Windows PowerShell 执行 `(Get-FileHash .\OpsFlow-MCP-0.4.0.zip -Algorithm SHA256).Hash`，与 `SHA256SUMS.txt` 中的摘要逐位比对，忽略大小写。macOS 执行 `shasum -a 256 -c SHA256SUMS.txt`，应显示 `OK`。
 
 校验通过后解压，进入包含 `README.md`、`bin` 和 `install-mac.sh` 的目录。从 OpsFlow 资源页地址复制站点和查询参数 `appId`、`env`、`namespace`。站点只包含协议、主机和可选端口。按顺序替换下列命令中的四个示例值。
 
@@ -36,49 +52,19 @@ macOS：
 
 有 Python 3 即可在解压目录运行 `python examples/demo.py`，macOS 也可用 `python3`。打开脚本打印的本机地址。按上述步骤安装时，将站点设为 `http://127.0.0.1:8765`，其余三个参数使用 `1 test demo`。询问“列出当前服务”可看到虚构的 `demo-api` 和 `demo-worker`。示例提供服务列表页面，按 Ctrl+C 停止。要切换到自己的站点，用新参数重新安装，重新加载扩展并重新连接客户端。
 
-## 查询能力和兼容范围
+## 服务配置草稿怎么用
 
-| 工具 | 示例参数 | 用途 |
-| --- | --- | --- |
-| `opsflow_list_resources` | `{"resource":"services","max_rows":3}` | 查询 Pod、工作负载、服务、ConfigMap 和服务配置列表 |
-| `opsflow_search_logs` | `{"query":"timeout","time_range":"15m"}` | 按查询语句检索日志，时间范围支持 `15m`、`1h`、`today` |
-| `opsflow_read_configmap` | `{"name":"example-config"}` | 查看指定配置的摘要，如 `TIMEOUT=30s` |
+1. **创建**　对 AI 说“给 demo-api 从当前配置版本新建一份草稿”。工具在安装时选定的站点、应用、环境和命名空间中核对精确名称、服务 ID 和版本。AI 为本次变更生成操作编号，你可以用它继续查这份草稿。
+2. **找回**　接着说“刚才连接断了，用原操作编号查一下那份草稿”。同一服务和编号的创建重试会转为查询。
+3. **检测冲突**　关闭草稿编辑弹窗后说“检查刚才那份草稿有没有冲突”。工具打开平台的发布面板，选中对应草稿并执行“检测冲突”。
 
-目前适配的资源路径包括 `/k8s/pods`、`/k8s/workloads`、`/k8s/services`、`/k8s/configmaps`、`/k8s/logs` 和 `/service/config`。页面需要支持 `appId`、`env` 和 `namespace` 查询参数。日志检索依赖页面上的查询框、时间范围和检索按钮。其他路由或页面布局需要调整 `extension/content.js`。扩展会导航最近连接的 OpsFlow 标签页，可单独留一个标签页使用。
+目标名称匹配多条记录或结果仍跨页时，先在服务配置列表按全名筛选。工具使用页面上当前账号可以操作的控件。旧版已绑定单个服务的安装会继续使用原绑定。要改为按名称选择服务，用安装输出的 `Command` 执行 `--enable-drafts`（无参数），再重连客户端。需要只读模式时执行 `--disable-drafts`。
 
-### 上线核验
+## 查询范围
 
-除上述三个查询外，默认还提供以下三个只读工具，查询安装时选定的应用、环境和命名空间。使用独立的 OpsFlow 标签页，工具会重新打开对应列表，依次读取最多 8 页。
-
-| 工具 | 示例参数 | 返回内容 |
-| --- | --- | --- |
-| `opsflow_release_history` | `{"name":"demo-api"}` | 精确匹配服务和命名空间，返回站点显示的上线时间、镜像版本、配置版本。 |
-| `opsflow_deployment_task_status` | `{"task_id":"deploy-example-123"}` | 按完整任务 ID 查询“系统任务 → 部署任务”，核对应用、环境和目标命名空间，返回平台状态、结果和更新时间。其他类型的任务有独立列表。 |
-| `opsflow_verify_rollout_pods` | `{"name":"demo-api","released_at":"2026-01-15 09:30:00"}` | 按工作负载名称筛选，列出符合 Deployment 或 StatefulSet 命名规则的 Pod，核对创建时间、状态、就绪数和重启次数。 |
-
-例如：“查 demo-api 的上线历史，用配置版本 5 对应的上线时间核对 Pod，列出仍在运行的旧 Pod。” 使用同一站点显示的时间。`relative_to_release` 的 `before`、`after`、`same_second`、`unknown` 分别代表之前、之后、同秒和时间无法识别。创建时间和名称用于判断可见 Pod 的更替；配置是否已加载需通过业务验证。Pod 的归属判断依据名称格式，未读取 Kubernetes ownerReferences。
-
-`rows` 为空表示扫描的页面中没有匹配记录。`coverage=partial` 表示只扫描了部分列表或无法确认末页；`all_listed_pages` 表示从第一页扫描到可确认的末页。列表扫描期间数据可能更新。上线历史中缺少任务 ID 时，应将任务状态记为未核实。
-
-## 可选的服务配置草稿
-
-默认安装只提供上面的六个只读工具。需要用 AI 在 OpsFlow 中创建服务配置草稿时，可单独启用 `opsflow_service_draft`。
-
-用安装输出的 `Command` 执行一次 `--enable-drafts demo-api 12`，把示例服务名和 ID 换成目标服务，然后重连 MCP 客户端。授权绑定本站点、应用、环境、命名空间和这一个服务。用 `--disable-drafts` 可随时关闭后续调用。客户端可以应用自己的工具审批策略。
-
-在服务配置列表确认目标服务行可见，留一个标签页给 MCP。例如对 AI 说：
-
-> 给 demo-api 从列表中的配置版本 4 新建草稿，本次编号用 change-0001。告诉我草稿版本。若连接中断，沿用原编号查状态。
-
-| operation | 行为 |
-| --- | --- |
-| `create` | 提供 `operation_id` 和数字 `expected_version`。核对列表中的服务 ID、名称、版本，打开编辑窗口，使用唯一标记创建草稿。返回页面选中草稿的版本。 |
-| `status` | 提供原 `operation_id`，在页面查找有相同标记的草稿。 |
-| `check_conflicts` | 提供原 `operation_id`，从关闭弹窗的服务列表打开发布面板，选中对应草稿并调用平台的“检测冲突”。 |
-
-操作编号使用 8 至 48 个小写字母、数字或连字符，并以字母或数字开头。MCP 在发送创建命令前将编号持久记在本机；重试同一编号会转为查询。若平台结果未知，请先按“服务变更草稿 + 操作编号”核对，换编号会视为一次新建。基线是点击前观察到的列表版本；草稿版本是创建后页面显示的版本，最终冲突状态以平台检测为准。
-
-本版支持草稿创建、定位和冲突检测。修改配置字段、发布、上线和滚动重启仍需在平台完成。安装验证使用虚构服务和模拟页面响应。
+- **日志**支持最近 15 分钟、最近 1 小时和今天。扩展使用最近连接的 OpsFlow 标签页，建议单独打开一个标签页供 AI 查询。
+- **上线核验**每次最多读取 8 页。`coverage=partial` 表示还有页面未核实；空列表表示已扫描的页面没有匹配记录。任务状态需要完整任务 ID。Pod 按 Deployment 或 StatefulSet 的名称格式匹配，创建时间和就绪状态可用于核对更替，业务配置是否生效还需要接口验证。
+- **页面适配**使用 OpsFlow 的服务配置、上线历史、部署任务和 Kubernetes 资源页面，以及页面上的 `appId`、`env`、`namespace` 参数。站点的路由、列名或控件不同，可能需要调整页面适配。
 
 ## 数据与权限
 
@@ -88,7 +74,8 @@ ConfigMap 和单项服务配置详情仅展示可识别的简单参数。其他�
 
 ## 更新和排错
 
-- **从旧版升级**　在新版解压目录运行 `.\bin\windows-amd64\opsflow-mcp.exe --install .`（Windows）或 `/bin/sh ./install-mac.sh`（macOS），复用已有站点和范围。程序路径含版本号，请把客户端条目更新为新输出的 `Command`。Codex 可以用新路径再运行一次上面的 `mcp add`，再用 `codex mcp get opsflow-mcp` 核对。最后在 Chrome 扩展管理页重新加载 OpsFlow MCP、刷新资源页并重连客户端，确认可列出六个默认工具。
+- **原有草稿设置**　旧版有单服务绑定时继续沿用。旧版关闭草稿会删除绑定文件，升级后没有绑定文件的安装将提供七个默认工具。如果需要只读模式，在新版上执行一次 `--disable-drafts`。
+- **从旧版升级**　在新版解压目录运行 `.\bin\windows-amd64\opsflow-mcp.exe --install .`（Windows）或 `/bin/sh ./install-mac.sh`（macOS），复用已有站点和范围。程序路径含版本号，请把客户端条目更新为新输出的 `Command`。Codex 可以用新路径再运行一次上面的 `mcp add`，再用 `codex mcp get opsflow-mcp` 核对。最后在 Chrome 扩展管理页重新加载 OpsFlow MCP、刷新资源页并重连客户端，确认默认可列出七个工具。
 - **连接诊断**：保持客户端连接，用已安装的程序运行 `--doctor`。宿主已连接后，用一次服务查询核对站点登录状态和实际结果。
 - **查询失败或空结果**：核对页面上的账号、应用、环境和命名空间。若日志控件变化，或工具无法确认新查询完成，会要求在页面中复核。
 - **系统限制**：发行包未经企业代码签名或 Apple 公证。在受管设备上，请使用设备管理员支持的分发方式。

@@ -16,6 +16,7 @@ type DraftGrant struct {
 	Settings
 	Name      string
 	ServiceID string
+	Disabled  bool `json:"disabled,omitempty"`
 }
 
 var serviceIDPattern = regexp.MustCompile("^[1-9][0-9]{0,17}$")
@@ -33,6 +34,9 @@ func configureDrafts(args []string) error {
 	}
 	path := filepath.Join(dir, "draft-grant.json")
 	if len(args) == 1 && args[0] == "--disable-drafts" {
+		return writeJSON(path, DraftGrant{Disabled: true})
+	}
+	if len(args) == 1 && args[0] == "--enable-drafts" {
 		err := os.Remove(path)
 		if os.IsNotExist(err) {
 			return nil
@@ -40,7 +44,7 @@ func configureDrafts(args []string) error {
 		return err
 	}
 	if len(args) != 3 || args[0] != "--enable-drafts" {
-		return errors.New("用法: --enable-drafts 服务名 服务ID 或 --disable-drafts")
+		return errors.New("用法: --enable-drafts [服务名 服务ID] 或 --disable-drafts")
 	}
 	scope, err := LoadScope()
 	if err != nil {
@@ -59,22 +63,31 @@ func LoadDraftGrant(scope Settings) (*DraftGrant, error) {
 	if err != nil {
 		return nil, err
 	}
+	current, err := LoadScope()
+	if err != nil {
+		return nil, err
+	}
+	if current != scope {
+		return nil, nil
+	}
 	raw, err := os.ReadFile(filepath.Join(dir, "draft-grant.json"))
 	if os.IsNotExist(err) {
-		return nil, nil
+		return &DraftGrant{Settings: scope}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	var grant DraftGrant
-	if json.Unmarshal(raw, &grant) != nil || !grant.valid() {
-		return nil, errors.New("草稿操作授权文件损坏")
+	if json.Unmarshal(raw, &grant) != nil {
+		return nil, errors.New("草稿设置文件损坏")
 	}
-	current, err := LoadScope()
-	if err != nil {
-		return nil, err
+	if grant.Disabled {
+		return nil, nil
 	}
-	if grant.Settings != scope || current != scope {
+	if !grant.valid() {
+		return nil, errors.New("草稿服务绑定无效")
+	}
+	if grant.Settings != scope {
 		return nil, nil
 	}
 	return &grant, nil
@@ -95,6 +108,39 @@ func (g DraftGrant) requestPath(id string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "draft-requests", fmt.Sprintf("%x", sha256.Sum256(key))), nil
+}
+
+// 将同一范围、服务名和操作编号固定到首次解析的 ID，防止同名服务重建后重复创建。
+func (g DraftGrant) BindDraftTarget(id string) error {
+	key := g
+	key.ServiceID = ""
+	path, err := key.requestPath(id)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if os.IsExist(err) {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if string(b) != g.ServiceID {
+			return errors.New("无法核对原操作编号绑定的服务 ID，请先核对原草稿")
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(g.ServiceID)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	return closeErr
 }
 
 func (g DraftGrant) DraftClaimed(id string) (bool, error) {

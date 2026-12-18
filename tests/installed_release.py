@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import struct
 import subprocess
 import sys
@@ -19,7 +20,7 @@ REG_KEY = r"Software\Google\Chrome\NativeMessagingHosts" + "\\" + HOST
 ORIGIN = "https://console.example.invalid:8443"
 SCOPE = ["321", "test", "team-example"]
 TOOLS = {"opsflow_list_resources", "opsflow_search_logs", "opsflow_read_configmap",
-         "opsflow_release_history", "opsflow_deployment_task_status", "opsflow_verify_rollout_pods"}
+         "opsflow_release_history", "opsflow_deployment_task_status", "opsflow_verify_rollout_pods", "opsflow_service_draft"}
 
 
 def registered_manifest():
@@ -116,37 +117,35 @@ def exercise(info, manifest, version):
 
 def exercise_drafts(info, manifest):
     command = info["Command"]
-    subprocess.run([command, "--enable-drafts", "demo-api", "12"], check=True, timeout=10)
-    try:
-        with ExitStack() as stack:
-            server = process(stack, command)
-            send(server, {"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18",
-                 "capabilities": {}, "clientInfo": {"name": "draft-smoke", "version": "1"}}})
-            receive(server)
-            send(server, {"method": "notifications/initialized"})
-            send(server, {"id": 2, "method": "tools/list", "params": {}})
-            assert {t["name"] for t in receive(server)["tools"]} == TOOLS | {"opsflow_service_draft"}
-            host = process(stack, manifest["path"])
-            url = f"{ORIGIN}/service/config?appId=321&env=test&namespace=team-example"
-            args = {"operation": "create", "operation_id": "change-0001", "expected_version": 4}
-            def call(i):
-                send(server, {"id": i, "method": "tools/call", "params": {
-                    "name": "opsflow_service_draft", "arguments": args}})
-            for i, action in enumerate(["create_draft", "draft_status", "draft_conflicts"], 3):
-                if action == "draft_conflicts":
-                    args["operation"] = "check_conflicts"
-                call(i)
-                assert mock_page(host, url, "ready")["action"] == "prepare_draft"
-                receipt = "conflict 8" if action == "draft_conflicts" else "found 8"
-                msg = mock_page(host, url, receipt)
-                assert (msg["action"], msg["service_id"], msg["name"]) == (action, "12", "demo-api")
-                result = receive(server)
-                assert not result.get("isError") and "v8" in result["content"][0]["text"]
-            subprocess.run([command, "--disable-drafts"], check=True, timeout=10)
-            call(6)
-            assert receive(server).get("isError")
-    finally:
+    with ExitStack() as stack:
+        server = process(stack, command)
+        send(server, {"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18",
+             "capabilities": {}, "clientInfo": {"name": "draft-smoke", "version": "1"}}})
+        receive(server)
+        send(server, {"method": "notifications/initialized"})
+        send(server, {"id": 2, "method": "tools/list", "params": {}})
+        assert {t["name"] for t in receive(server)["tools"]} == TOOLS
+        host = process(stack, manifest["path"])
+        url = f"{ORIGIN}/service/config?appId=321&env=test&namespace=team-example"
+        args = {"operation": "create", "operation_id": "change-0001", "name": "demo-api"}
+        def call(i):
+            send(server, {"id": i, "method": "tools/call", "params": {
+                "name": "opsflow_service_draft", "arguments": args}})
+        for i, action in enumerate(["create_draft", "draft_status", "draft_conflicts"], 3):
+            if action == "draft_conflicts":
+                args["operation"] = "check_conflicts"
+            call(i)
+            prepare = mock_page(host, url, "ready 12 4")
+            assert prepare["action"] == "prepare_draft" and prepare["name"] == "demo-api" and not prepare.get("service_id")
+            receipt = "conflict 8" if action == "draft_conflicts" else "found 8"
+            msg = mock_page(host, url, receipt)
+            assert (msg["action"], msg["service_id"], msg["name"]) == (action, "12", "demo-api")
+            assert msg.get("baseline") == ("4" if action == "create_draft" else None)
+            result = receive(server)
+            assert not result.get("isError") and "v8" in result["content"][0]["text"]
         subprocess.run([command, "--disable-drafts"], check=True, timeout=10)
+        call(6)
+        assert receive(server).get("isError")
 
 
 def verify(archive, expected_arch):
@@ -165,6 +164,9 @@ def verify(archive, expected_arch):
         with ZipFile(archive) as bundle:
             assert bundle.testzip() is None
             bundle.extractall(root)
+        readme = (root / "README.md").read_text("utf-8").split("## 快速开始")[0]
+        documented = re.findall(r"^\| `(opsflow_\w+)` \|", readme, flags=re.MULTILINE)
+        assert len(documented) == len(TOOLS) and set(documented) == TOOLS
         install = ([str(root / "bin/windows-amd64/opsflow-mcp.exe"), "--install", str(root)]
                    if WIN else ["/bin/sh", str(root / "install-mac.sh")])
         bad = subprocess.run(install, capture_output=True, timeout=15)
@@ -187,7 +189,7 @@ def verify(archive, expected_arch):
     # 解压目录已移除，可验证运行时只依赖安装目录。
     exercise(info, manifest, extension["version"])
     exercise_drafts(info, manifest)
-    print("首装、重复安装、宿主注册、六项只读 MCP 工具、范围校验、脱敏和健康检查通过", flush=True)
+    print("首装、重复安装、宿主注册、七项默认工具、草稿重试、范围校验、脱敏和健康检查通过", flush=True)
 
 
 if __name__ == "__main__":

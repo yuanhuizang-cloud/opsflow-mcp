@@ -133,6 +133,15 @@
           return;
         }
         await waitForPageData();
+        if (!command.service_id && !globalThis.opsflowDraft.hasDialog()) {
+          const inputs = [...document.querySelectorAll("main input")].filter((input) =>
+            input.getClientRects().length && /服务名称|名称搜索|搜索名称/.test(input.placeholder || ""));
+          if (inputs.length === 1 && inputs[0].value !== command.name) {
+            setInputValue(inputs[0], command.name);
+            await delay(500);
+            await waitForPageData();
+          }
+        }
       }
       const text = await globalThis.opsflowDraft.run(command);
       queueResult({id:command.id,url:location.href,text});

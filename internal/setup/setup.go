@@ -14,7 +14,7 @@ import (
 	"github.com/yuanhuizang-cloud/opsflow-mcp/internal/opsflow"
 )
 
-const Version = "0.3.0.2"
+const Version = "0.4.0"
 const HostName = "io.github.yuanhuizang_cloud.opsflow_mcp"
 const ExtensionID = "jbahjlajjhjkoahafjbkhmabmaaghckh"
 

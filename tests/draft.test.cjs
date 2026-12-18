@@ -120,6 +120,7 @@ function fixture(options = {}) {
     },
     document: {
       querySelectorAll(s) {
+        if (s === "main .el-pagination") return options.multiPage ? [element()] : [];
         return s.startsWith("main") ? [table] : currentDialog ? [currentDialog] : [];
       },
     },
@@ -136,12 +137,22 @@ function fixture(options = {}) {
 }
 test("从准确匹配的服务行创建、查询和检测草稿", async () => {
   const f = fixture();
-  assert.equal(await f.run("prepare_draft"), "ready");
+  assert.equal(await f.run("prepare_draft"), "ready 12 4");
   assert.equal(await f.run("create_draft"), "found 8");
   assert.equal(await f.run("draft_status"), "found 8");
   f.close();
   assert.equal(await f.run("draft_conflicts"), "clear 8");
   assert.equal(f.count(), 1);
+});
+test("按精确名称解析服务 ID 和当前版本，同名或跨页无法确认时停止", async () => {
+  const unbound = {service_id: "", baseline: ""};
+  assert.equal(await fixture({version: "v5"}).run("prepare_draft", unbound), "ready 12 5");
+  for (const opts of [{ambiguous: true}, {multiPage: true}, {version: "未知"}]) {
+    const f = fixture(opts);
+    await assert.rejects(f.run("prepare_draft", unbound));
+    assert.equal(f.count(), 0);
+  }
+  await assert.rejects(fixture().run("create_draft", unbound));
 });
 test("基线、服务、范围、时限、平台权限不符都阻止写入", async () => {
   for (const [options, overrides] of [

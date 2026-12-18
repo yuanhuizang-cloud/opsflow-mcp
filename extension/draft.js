@@ -52,6 +52,13 @@ globalThis.opsflowDraft = (() => {
     throw new Error(message);
   }
   function findRow(c) {
+    if (c.match_name || !c.service_id) {
+      for (const pager of all(document, "main .el-pagination")) {
+        const ends = [pager.querySelector(".btn-prev"), pager.querySelector(".btn-next")];
+        if (!ends.every((b) => b && (b.disabled || b.getAttribute("aria-disabled") === "true")))
+          throw new Error("服务列表有多页，请按服务全名筛选，直到能确认唯一匹配");
+      }
+    }
     const matches = [];
     for (const table of all(document, "main .el-table,main table:not(.el-table table)")) {
       const headers = [...table.querySelectorAll("thead th")];
@@ -64,14 +71,17 @@ globalThis.opsflowDraft = (() => {
       if (indices.includes(-1)) continue;
       for (const row of all(table, "tbody tr")) {
         const values = indices.map((i) => row.cells[i]?.innerText?.trim());
-        if (values[0] === c.service_id && values[1] === c.name)
-          matches.push({ row, version: values[2] });
+        if (values[1] === c.name && (c.match_name || !c.service_id || values[0] === c.service_id))
+          matches.push({ row, id: values[0], version: values[2]?.replace(/^v/, "") });
       }
     }
     const match = one(matches, "当前列表没有唯一匹配服务 ID 和名称的可见行，请检查范围、筛选和分页");
-    if (c.baseline && match.version !== c.baseline && match.version !== "v" + c.baseline)
+    if (!/^[1-9][0-9]{0,17}$/.test(match.id) || !/^(0|[1-9][0-9]{0,8})$/.test(match.version))
+      throw new Error("服务 ID 或配置版本无法识别");
+    if (c.service_id && match.id !== c.service_id) throw new Error("服务 ID 已变化");
+    if (c.baseline && match.version !== c.baseline)
       throw new Error("服务配置版本与预期基线不一致");
-    return match.row;
+    return match;
   }
   function editor(c) {
     const ds = dialogs();
@@ -128,8 +138,9 @@ globalThis.opsflowDraft = (() => {
   async function run(c) {
     checkScope(c);
     if (!/^[a-z0-9][a-z0-9-]{7,47}$/.test(c.operation_id)) throw new Error("操作编号无效");
-    const row = findRow(c);
-    if (c.action === "prepare_draft") return "ready";
+    if (c.action !== "prepare_draft" && !c.service_id) throw new Error("缺少已核对的服务 ID");
+    const {row, id, version: currentVersion} = findRow(c);
+    if (c.action === "prepare_draft") return "ready " + id + " " + currentVersion;
     if (c.action === "draft_conflicts") {
       if (dialogs().length) throw new Error("请先关闭已有编辑弹窗，再检测冲突");
       button(row, "发布配置").click();
@@ -169,7 +180,7 @@ globalThis.opsflowDraft = (() => {
     desc.dispatchEvent(new Event("input", { bubbles: true }));
     await Promise.resolve();
     checkScope(c);
-    if (editor(c) !== dialog || desc.value !== value || findRow(c) !== row)
+    if (editor(c) !== dialog || desc.value !== value || findRow(c).row !== row)
       throw new Error("编辑目标或版本发生变化");
     button(dialog, "新建草稿").click();
     const version = await wait(
